@@ -133,10 +133,17 @@ const AddOrEditTemplateBase = () => {
     date: templateRequest.use_latest ? null : formatTemplateDate(templateRequest.date || ''),
   });
 
+  // Header X cannot be disabled; hide it and ignore close while a create/edit is in flight.
+  const isSubmitting = isAdding || isEditing;
+  const handleClose = () => {
+    if (isSubmitting) return;
+    onCancel();
+  };
+
   const sharedFooterProps = {
     nextButtonProps: { ouiaId: 'wizard-next-btn' },
     backButtonProps: { ouiaId: 'wizard-back-btn' },
-    cancelButtonProps: { ouiaId: 'wizard-cancel-btn' },
+    cancelButtonProps: { ouiaId: 'wizard-cancel-btn', isDisabled: isSubmitting },
   };
 
   return (
@@ -146,7 +153,7 @@ const AddOrEditTemplateBase = () => {
       aria-describedby='edit-add-template-modal-wizard-description'
       variant={ModalVariant.large}
       isOpen
-      onClose={isEdit && isEmpty(templateRequest) ? onCancel : undefined}
+      onClose={isEdit && isEmpty(templateRequest) ? handleClose : undefined}
       disableFocusTrap
     >
       {(isEdit || isCopy) && isEmpty(templateRequest) ? (
@@ -157,19 +164,20 @@ const AddOrEditTemplateBase = () => {
         <Wizard
           header={
             <>
-              <WizardUrlSync onCancel={onCancel} />
+              <WizardUrlSync onCancel={handleClose} />
               <WizardHeader
                 title={`${isEdit ? 'Edit' : 'Create'} content template`}
                 titleId={`${isEdit ? 'edit' : 'create'}_content_template`}
                 data-ouia-component-id={`${isEdit ? 'edit' : 'create'}_content_template`}
                 description='Prepare for your next patching cycle with a content template.'
                 descriptionId='edit-add-template-modal-wizard-description'
-                onClose={onCancel}
+                onClose={handleClose}
+                isCloseHidden={isSubmitting}
                 closeButtonAriaLabel={`close_${isEdit ? 'edit' : 'create'}_content_template`}
               />
             </>
           }
-          onClose={onCancel}
+          onClose={handleClose}
           startIndex={initialIndex}
           onStepChange={(_, currentStep) => {
             setUrlSearchParams({ tab: String(currentStep.id) });

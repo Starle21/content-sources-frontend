@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router-dom';
 import { AddOrEditTemplateModal } from './AddOrEditTemplateModal';
 import { useAddOrEditTemplateContext } from './AddOrEditTemplateContext';
+import { useCreateTemplateQuery, useEditTemplateQuery } from 'services/Templates/TemplateQueries';
 import { defaultTemplateItem } from 'testingHelpers';
 import { TEMPLATES_ROUTE } from 'Routes/constants';
 
@@ -20,8 +21,8 @@ jest.mock('./AddTemplateButton', () => ({
 }));
 
 jest.mock('services/Templates/TemplateQueries', () => ({
-  useCreateTemplateQuery: () => ({ mutateAsync: jest.fn(), isPending: false }),
-  useEditTemplateQuery: () => ({ mutateAsync: jest.fn(), isPending: false }),
+  useCreateTemplateQuery: jest.fn(() => ({ mutateAsync: jest.fn(), isPending: false })),
+  useEditTemplateQuery: jest.fn(() => ({ mutateAsync: jest.fn(), isPending: false })),
 }));
 
 jest.mock('Hooks/useRootPath', () => () => '/app');
@@ -62,6 +63,14 @@ describe('AddOrEditTemplateModal navigation', () => {
     mockSetSearchParams.mockClear();
     (useAddOrEditTemplateContext as jest.Mock).mockImplementation(() => mockContext());
     (useLocation as jest.Mock).mockImplementation(() => mockLocation('table'));
+    (useCreateTemplateQuery as jest.Mock).mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: false,
+    });
+    (useEditTemplateQuery as jest.Mock).mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: false,
+    });
   });
 
   it('navigates to templates list on cancel when opened from table', async () => {
@@ -104,5 +113,38 @@ describe('AddOrEditTemplateModal navigation', () => {
     expect(mockNavigate).toHaveBeenCalledWith(
       `/app/${TEMPLATES_ROUTE}/${defaultTemplateItem.uuid}`,
     );
+  });
+
+  it('hides the header close button and disables Cancel while editing is pending', () => {
+    (useEditTemplateQuery as jest.Mock).mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: true,
+    });
+
+    render(<AddOrEditTemplateModal />);
+
+    expect(
+      screen.queryByRole('button', { name: 'close_edit_content_template' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('hides the header close button and disables Cancel while creating is pending', () => {
+    (useAddOrEditTemplateContext as jest.Mock).mockImplementation(() =>
+      mockContext({ isEdit: false, isCopy: false, editUUID: undefined }),
+    );
+    (useCreateTemplateQuery as jest.Mock).mockReturnValue({
+      mutateAsync: jest.fn(),
+      isPending: true,
+    });
+
+    render(<AddOrEditTemplateModal />);
+
+    expect(
+      screen.queryByRole('button', { name: 'close_create_content_template' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
