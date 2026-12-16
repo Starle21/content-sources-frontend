@@ -9,6 +9,7 @@ import {
 } from 'services/Content/ContentQueries';
 import { publishSnapshot, toggleAsPartner } from './AdminPartnerReposApi';
 import { ContentListResponse } from 'services/Content/ContentApi';
+import { invalidateTemplateContentQueries } from 'services/Templates/TemplateQueries';
 
 export type ToggleAsPartner = { uuid: string; partner: boolean };
 
@@ -76,6 +77,7 @@ export const usePublishSnapshotMutate = () => {
       queryClient.invalidateQueries({ queryKey: [LIST_SNAPSHOTS_KEY] });
       queryClient.invalidateQueries({ queryKey: [CONTENT_LIST_KEY] });
       queryClient.invalidateQueries({ queryKey: [CONTENT_ITEM_KEY] });
+      if (!published) invalidateTemplateContentQueries(queryClient);
     },
     onError: (err, { published }) => {
       const action = published ? 'publishing' : 'unpublishing';

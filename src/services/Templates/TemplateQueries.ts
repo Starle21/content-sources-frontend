@@ -31,6 +31,15 @@ export const TEMPLATE_NAME_AVAILABILITY_KEY = 'TEMPLATE_NAME_AVAILABILITY_KEY';
 const TEMPLATE_LIST_POLLING_TIME = 15000; // 15 seconds
 const TEMPLATE_FETCH_POLLING_TIME = 5000; // 5 seconds
 
+export const invalidateTemplateContentQueries = (queryClient: QueryClient) => {
+  queryClient.invalidateQueries({ queryKey: [GET_TEMPLATES_KEY] });
+  queryClient.invalidateQueries({ queryKey: [FETCH_TEMPLATE_KEY] });
+  queryClient.invalidateQueries({ queryKey: [GET_TEMPLATE_PACKAGES_KEY] });
+  queryClient.invalidateQueries({ queryKey: [TEMPLATE_ERRATA_KEY] });
+  queryClient.invalidateQueries({ queryKey: [TEMPLATES_FOR_SNAPSHOTS] });
+  queryClient.invalidateQueries({ queryKey: [TEMPLATE_SNAPSHOTS_KEY] });
+};
+
 export const useEditTemplateQuery = (queryClient: QueryClient, request: EditTemplateRequest) => {
   const errorNotifier = useErrorNotification();
   const { notify } = useNotification();
@@ -43,12 +52,7 @@ export const useEditTemplateQuery = (queryClient: QueryClient, request: EditTemp
         title: `Successfully edited template '${request.name}'`,
       });
 
-      queryClient.invalidateQueries({ queryKey: [GET_TEMPLATES_KEY] });
-      queryClient.invalidateQueries({ queryKey: [FETCH_TEMPLATE_KEY] });
-      queryClient.invalidateQueries({ queryKey: [GET_TEMPLATE_PACKAGES_KEY] });
-      queryClient.invalidateQueries({ queryKey: [TEMPLATE_ERRATA_KEY] });
-      queryClient.invalidateQueries({ queryKey: [TEMPLATES_FOR_SNAPSHOTS] });
-      queryClient.invalidateQueries({ queryKey: [TEMPLATE_SNAPSHOTS_KEY] });
+      invalidateTemplateContentQueries(queryClient);
     },
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

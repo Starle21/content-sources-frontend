@@ -5,10 +5,10 @@ import {
   IN_PROGRESS_TASK,
   isSnapshotEffectivelyPublished,
   NO_PERMISSION,
+  NOT_PARTNER_ADMIN,
   PublishRule,
 } from './sharedActionChecks';
 
-const NOT_PARTNER_ADMIN = 'This is not a partner repository or you do not have admin rights';
 const NONE_SELECTED = 'Select exactly one snapshot to publish';
 const ONE_SNAPSHOT_ONLY = 'Can publish only one snapshot at a time';
 const ALREADY_PUBLISHED = 'Unselect already published snapshot(s)';
