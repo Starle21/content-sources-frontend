@@ -52,7 +52,7 @@ interface SnapshotsTableProps {
   paginationData: PaginationLocalStorage;
   isRepositoryReadOnly: boolean;
   canPublish: boolean;
-  selection: ReturnType<typeof useDataViewSelection>;
+  selection: ReturnType<typeof useDataViewSelection<DataViewTrObject>>;
   sortProps: ReturnType<typeof useDataViewSort>;
 }
 
@@ -109,7 +109,7 @@ const SnapshotsTableWithToolbars = ({
   }));
 
   const { getSnapshotPublishState } = usePublishedSnapshotState();
-  const { publishActionPrimaryButton, deleteActionPrimaryButton, kebab } = useSnapshotTableActions({
+  const { publicationAction, deleteActionPrimaryButton, kebab } = useSnapshotTableActions({
     snapshotsList,
     selectedRows,
     canModify,
@@ -238,7 +238,7 @@ const SnapshotsTableWithToolbars = ({
       isFetchingOrLoading={isLoading}
       actions={{
         deleteAction: deleteActionPrimaryButton,
-        publishAction: publishActionPrimaryButton,
+        publicationAction,
       }}
       canPublish={canPublish}
     />

@@ -13,7 +13,7 @@ interface SnapshotsPrimaryActionButtonProps {
   isFetchingOrLoading: boolean;
   actions: {
     deleteAction: Action;
-    publishAction: Action;
+    publicationAction: Action;
   };
   canPublish: boolean;
 }
@@ -24,7 +24,8 @@ export const SnapshotsPrimaryActionButton = ({
   canPublish,
 }: SnapshotsPrimaryActionButtonProps) => {
   const [isOpen, setIsOpen] = useState(false);
-  const { deleteAction, publishAction } = actions;
+  const { deleteAction, publicationAction } = actions;
+  const publicationValue = publicationAction.label.toLowerCase();
 
   return (
     <Dropdown
@@ -62,17 +63,16 @@ export const SnapshotsPrimaryActionButton = ({
         </ConditionalTooltip>
         {canPublish && (
           <ConditionalTooltip
-            key='publish-action'
-            content={publishAction.tooltip}
-            show={!!publishAction.tooltip}
+            content={publicationAction.tooltip}
+            show={!!publicationAction.tooltip}
           >
             <DropdownItem
-              value='publish'
-              ouiaId='publish_snapshot_bulk'
-              isDisabled={publishAction.isDisabled}
-              onClick={publishAction.navigate}
+              value={publicationValue}
+              ouiaId={`${publicationValue}_snapshot_bulk`}
+              isDisabled={publicationAction.isDisabled}
+              onClick={publicationAction.navigate}
             >
-              {publishAction.dynamicLabel}
+              {publicationAction.dynamicLabel}
             </DropdownItem>
           </ConditionalTooltip>
         )}

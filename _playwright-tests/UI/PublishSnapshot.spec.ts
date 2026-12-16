@@ -16,10 +16,11 @@ const externalRepoNamePrefix = 'Publish-Snap-Ext';
 test.describe('Publish Snapshot', () => {
   test.use({ storageState: '.auth/ADMIN_TOKEN.json' });
 
-  test('Publish a snapshot via per-row kebab', async ({ page, client, cleanup }) => {
+  test('Publish and unpublish a snapshot via per-row kebab', async ({ page, client, cleanup }) => {
     test.setTimeout(300_000); // 5 minutes
 
     const featuresResponse = await page.request.get('/api/content-sources/v1/features/');
+    expect(featuresResponse.ok()).toBe(true);
     const features = await featuresResponse.json();
     test.skip(
       !(
@@ -29,7 +30,7 @@ test.describe('Publish Snapshot', () => {
     );
 
     const uploadRepoName = `${uploadRepoNamePrefix}-${randomName()}`;
-    await cleanup.runAndAdd(() => cleanupRepositories(client, uploadRepoNamePrefix));
+    await cleanup.runAndAdd(() => cleanupRepositories(client, uploadRepoName));
     await closeGenericPopupsIfExist(page);
     await navigateToRepositories(page);
 
@@ -105,42 +106,63 @@ test.describe('Publish Snapshot', () => {
       await expect(row.getByText('Partnered')).toBeVisible();
     });
 
-    await test.step('Navigate to snapshots and publish via kebab', async () => {
-      const row = await getRowByNameOrUrl(page, uploadRepoName);
-      await navigateToSnapshotsOfRepository(page, row);
-
-      const snapshotsDialog = page.getByRole('dialog', { name: 'Snapshots' });
-      await expect(snapshotsDialog.locator('tbody')).toBeVisible();
-
-      // Open the first snapshot row kebab and click Publish
-      const snapshotRow = page.getByTestId('snapshot_list_table').locator('tbody tr').first();
-      await snapshotRow.getByLabel('Kebab toggle').click();
-      await page.getByRole('menuitem', { name: 'Publish' }).click();
-
-      // Confirm in the publish modal
-      await expect(page.locator('[data-ouia-component-id="publish_snapshot_modal"]')).toBeVisible();
-
-      await Promise.all([
-        page.waitForResponse(
-          (resp) =>
-            resp.url().includes('/published') &&
-            resp.request().method() === 'PATCH' &&
-            resp.status() === 200,
-        ),
-        page.locator('[data-ouia-component-id="publish_snapshot_modal_confirm"]').click(),
-      ]);
+    const snapshotsDialog = page.getByRole('dialog', { name: 'Snapshots', exact: true });
+    const snapshotRow = snapshotsDialog.getByRole('row').filter({
+      has: page.getByTestId('snapshot_package_count_button').filter({ hasText: /^1$/ }),
     });
 
-    await test.step('Verify Publishing in progress label', async () => {
-      const snapshotsDialog = page.getByRole('dialog', { name: 'Snapshots' });
-      await expect(snapshotsDialog.getByText('Publishing in progress')).toBeVisible();
-    });
+    const publishedUrl =
+      await test.step('Navigate to snapshots and publish via kebab', async () => {
+        const row = await getRowByNameOrUrl(page, uploadRepoName);
+        await navigateToSnapshotsOfRepository(page, row);
+
+        await snapshotRow.getByLabel('Kebab toggle').click();
+        await page.getByRole('menuitem', { name: 'Publish', exact: true }).click();
+
+        // Confirm in the publish modal
+        await expect(
+          page.locator('[data-ouia-component-id="publish_snapshot_modal"]'),
+        ).toBeVisible();
+
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (resp) =>
+              resp.url().includes('/published') &&
+              resp.request().method() === 'PATCH' &&
+              resp.status() === 200,
+          ),
+          page.locator('[data-ouia-component-id="publish_snapshot_modal_confirm"]').click(),
+        ]);
+        return response.url();
+      });
 
     await test.step('Wait for Published label', async () => {
-      const snapshotsDialog = page.getByRole('dialog', { name: 'Snapshots' });
-      await expect(snapshotsDialog.getByText('Published')).toBeVisible({
+      await expect(snapshotRow.getByText('Published', { exact: true })).toBeVisible({
         timeout: SNAPSHOT_DIALOG_TIMEOUT_MS,
       });
+    });
+
+    await test.step('Unpublish the same snapshot and verify it can be published again', async () => {
+      await snapshotRow.getByRole('button', { name: 'Kebab toggle' }).click();
+      await page.getByRole('menuitem', { name: 'Unpublish', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Unpublish snapshot?' });
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (resp) => resp.url() === publishedUrl && resp.request().method() === 'PATCH',
+        ),
+        dialog.getByRole('button', { name: 'Unpublish', exact: true }).click(),
+      ]);
+      expect(response.request().postDataJSON()).toEqual({ published: false });
+      expect(response.ok()).toBe(true);
+
+      await expect(dialog).toBeHidden();
+      await expect(snapshotRow.getByText('Published', { exact: true })).toBeHidden();
+      await snapshotRow.getByRole('button', { name: 'Kebab toggle' }).click();
+      await expect(page.getByRole('menuitem', { name: 'Publish', exact: true })).toBeEnabled({
+        timeout: SNAPSHOT_DIALOG_TIMEOUT_MS,
+      });
+      await expect(page.getByRole('menuitem', { name: 'Unpublish', exact: true })).toBeHidden();
+      await expect(snapshotRow.getByText('Unpublishing in progress')).toBeHidden();
     });
   });
 
@@ -188,7 +210,7 @@ test.describe('Publish Snapshot', () => {
 
       // "Delete" should be present but "Publish" should not
       await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: 'Publish' })).toBeHidden();
+      await expect(page.getByRole('menuitem', { name: /publish/i })).toBeHidden();
     });
   });
 

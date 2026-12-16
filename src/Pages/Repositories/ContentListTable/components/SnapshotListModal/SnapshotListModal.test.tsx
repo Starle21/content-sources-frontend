@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import SnapshotListModal from './SnapshotListModal';
 import {
   ReactQueryTestWrapper,
@@ -7,7 +8,7 @@ import {
   defaultSnapshotItem,
 } from 'testingHelpers';
 import { useFetchContent, useGetSnapshotList } from 'services/Content/ContentQueries';
-import { ContentOrigin } from 'services/Content/ContentApi';
+import { ContentOrigin, SnapshotItem } from 'services/Content/ContentApi';
 import { usePartnerFeatures } from 'Hooks/featureFlags';
 
 jest.mock('Hooks/useRootPath', () => () => 'someUrl');
@@ -18,8 +19,10 @@ jest.mock('services/Content/ContentQueries', () => ({
   useGetRepoConfigFileQuery: () => ({ mutateAsync: jest.fn() }),
 }));
 
+const mockNavigate = jest.fn();
+
 jest.mock('react-router-dom', () => ({
-  useNavigate: jest.fn(),
+  useNavigate: () => mockNavigate,
   Outlet: () => <></>,
   useOutletContext: jest.fn(),
   useParams: () => ({
@@ -42,7 +45,10 @@ jest.mock('Hooks/featureFlags', () => ({
 const mockPartnerFeatures = (isPartnerAdmin = false) =>
   (usePartnerFeatures as jest.Mock).mockReturnValue({ partnerReposOn: true, isPartnerAdmin });
 
-beforeEach(() => mockPartnerFeatures());
+beforeEach(() => {
+  mockNavigate.mockClear();
+  mockPartnerFeatures();
+});
 
 it('Render 1 item', () => {
   (useFetchContent as jest.Mock).mockImplementation(() => ({
@@ -226,28 +232,168 @@ it('Shows no publish label when snapshot is not published', () => {
   expect(screen.queryByText('Publishing in progress')).not.toBeInTheDocument();
 });
 
-it('Hides publish actions when repository is not a partner', () => {
-  mockPartnerFeatures(true);
+const mockSnapshotList = (items: SnapshotItem[], partner = true) => {
   (useFetchContent as jest.Mock).mockImplementation(() => ({
-    data: { ...defaultContentItemWithSnapshot, partner: false },
+    data: { ...defaultContentItemWithSnapshot, partner },
   }));
-  (useGetSnapshotList as jest.Mock).mockImplementation(() => ({
-    data: {
-      meta: { ...defaultMetaItem, count: 2 },
-      data: [defaultSnapshotItem, { ...defaultSnapshotItem, uuid: 'snap-2' }],
-    },
-    isLoading: false,
-    isFetching: false,
-  }));
+  (useGetSnapshotList as jest.Mock).mockReturnValue({
+    data: { meta: { ...defaultMetaItem, count: items.length }, data: items },
+  });
+};
 
-  render(
-    <ReactQueryTestWrapper>
-      <SnapshotListModal />
-    </ReactQueryTestWrapper>,
+it.each([
+  { partner: false, admin: true },
+  { partner: true, admin: false },
+])(
+  'hides publication actions in both menus (partner=$partner, admin=$admin)',
+  async ({ partner, admin }) => {
+    const user = userEvent.setup();
+    mockPartnerFeatures(admin);
+    mockSnapshotList([{ ...defaultSnapshotItem, published: true }], partner);
+    render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+
+    for (const name of ['Kebab toggle', 'Actions']) {
+      const toggle = screen.getByRole('button', { name });
+      await user.click(toggle);
+      expect(screen.getByRole('menuitem', { name: /delete/i })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /publish/i })).not.toBeInTheDocument();
+      await user.click(toggle);
+    }
+  },
+);
+
+it('unpublishes the selected snapshot from Actions and the clicked snapshot from its row menu', async () => {
+  const user = userEvent.setup();
+  mockPartnerFeatures(true);
+  const first = { ...defaultSnapshotItem, published: true };
+  const second = { ...first, uuid: 'snap-2' };
+  mockSnapshotList([first, second]);
+  render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+
+  const [, firstRow, secondRow] = screen.getAllByRole('row');
+  await user.click(within(secondRow).getByRole('checkbox'));
+  await user.click(screen.getByRole('button', { name: 'Actions' }));
+  expect(screen.queryByRole('menuitem', { name: 'Publish a snapshot' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('menuitem', { name: 'Unpublish a snapshot' }));
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    `publish?snapshotUUID=${second.uuid}&action=unpublish`,
   );
 
-  expect(screen.queryByText('Publish')).not.toBeInTheDocument();
-  expect(screen.queryByText('Unpublish')).not.toBeInTheDocument();
+  await user.click(within(firstRow).getByRole('button', { name: 'Kebab toggle' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Unpublish' }));
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    `publish?snapshotUUID=${first.uuid}&action=unpublish`,
+  );
+});
+
+it('disables the publication action for multiple selections and switches to Publish when only the unpublished snapshot remains', async () => {
+  const user = userEvent.setup();
+  mockPartnerFeatures(true);
+  mockSnapshotList([
+    { ...defaultSnapshotItem, published: true },
+    { ...defaultSnapshotItem, uuid: 'unpublished', published: false },
+  ]);
+  render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+
+  const [, publishedRow, unpublishedRow] = screen.getAllByRole('row');
+  const actions = screen.getByRole('button', { name: 'Actions' });
+  await user.click(within(publishedRow).getByRole('checkbox'));
+  await user.click(within(unpublishedRow).getByRole('checkbox'));
+  await user.click(actions);
+  const multiple = screen.getByRole('menuitem', { name: 'More than 1 snapshot selected' });
+  expect(multiple).toBeDisabled();
+  expect(screen.queryByRole('menuitem', { name: /publish/i })).not.toBeInTheDocument();
+  await user.click(multiple);
+  expect(mockNavigate).not.toHaveBeenCalled();
+
+  await user.click(actions);
+  await user.click(within(publishedRow).getByRole('checkbox'));
+  await user.click(actions);
+  expect(screen.queryByRole('menuitem', { name: 'Unpublish a snapshot' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('menuitem', { name: 'Publish a snapshot' }));
+  expect(mockNavigate).toHaveBeenCalledWith('publish?snapshotUUID=unpublished');
+});
+
+it('keeps the toolbar toggle disabled when only one of two selected snapshots is on the current page', async () => {
+  const user = userEvent.setup();
+  mockPartnerFeatures(true);
+  mockSnapshotList([{ ...defaultSnapshotItem, published: true }]);
+  const { rerender } = render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+  await user.click(screen.getByRole('checkbox', { name: 'Select row 0' }));
+
+  mockSnapshotList([{ ...defaultSnapshotItem, uuid: 'next-page', published: false }]);
+  rerender(<SnapshotListModal />);
+  await user.click(screen.getByRole('checkbox', { name: 'Select row 0' }));
+  await user.click(screen.getByRole('button', { name: 'Actions' }));
+  const toggle = screen.getByRole('menuitem', { name: 'More than 1 snapshot selected' });
+  expect(toggle).toBeDisabled();
+  await user.click(toggle);
+  expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+const inFlightCases = (['pending', 'running'] as const).flatMap((status) => [
+  { status, task: 'unpublish', published: false, next: 'Publish', current: 'Unpublish' },
+  { status, task: 'publish', published: true, next: 'Unpublish', current: 'Publish' },
+]);
+
+it.each(inFlightCases)(
+  'shows a disabled $next in both menus while the $task task is $status',
+  async ({ status, published, next, current }) => {
+    const user = userEvent.setup();
+    mockPartnerFeatures(true);
+    mockSnapshotList([
+      { ...defaultSnapshotItem, published, publish_task: { uuid: 'task', status } },
+    ]);
+    render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+    await user.click(screen.getByRole('checkbox', { name: 'Select row 0' }));
+
+    const kebab = screen.getByRole('button', { name: 'Kebab toggle' });
+    await user.click(kebab);
+    expect(screen.getByRole('menuitem', { name: next })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('menuitem', { name: current })).not.toBeInTheDocument();
+    await user.click(kebab);
+
+    await user.click(screen.getByRole('button', { name: 'Actions' }));
+    expect(screen.getByRole('menuitem', { name: `${next} a snapshot` })).toBeDisabled();
+    expect(
+      screen.queryByRole('menuitem', { name: `${current} a snapshot` }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it('clears the unpublishing label and restores Publish after the task completes', async () => {
+  const user = userEvent.setup();
+  mockPartnerFeatures(true);
+  const snapshot = { ...defaultSnapshotItem, published: false };
+  mockSnapshotList([{ ...snapshot, publish_task: { uuid: 'task', status: 'pending' } }]);
+  const { rerender } = render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+  expect(screen.getByText('Unpublishing in progress')).toBeInTheDocument();
+
+  mockSnapshotList([{ ...snapshot, publish_task: { uuid: 'task', status: 'completed' } }]);
+  rerender(<SnapshotListModal />);
+  expect(screen.queryByText('Unpublishing in progress')).not.toBeInTheDocument();
+  expect(screen.queryByText('Published')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Kebab toggle' }));
+  expect(screen.getByRole('menuitem', { name: 'Publish' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  expect(screen.queryByRole('menuitem', { name: 'Unpublish' })).not.toBeInTheDocument();
+});
+
+it('offers a row-menu retry when an unpublish task fails after the published flag was cleared', async () => {
+  const user = userEvent.setup();
+  mockPartnerFeatures(true);
+  mockSnapshotList([
+    { ...defaultSnapshotItem, published: false, publish_task: { uuid: 'task', status: 'failed' } },
+  ]);
+  render(<SnapshotListModal />, { wrapper: ReactQueryTestWrapper });
+
+  await user.click(screen.getByRole('button', { name: 'Kebab toggle' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Unpublish' }));
+  expect(mockNavigate).toHaveBeenLastCalledWith(
+    `publish?snapshotUUID=${defaultSnapshotItem.uuid}&action=unpublish`,
+  );
 });
 
 it.each([

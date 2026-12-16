@@ -19,18 +19,17 @@ export default function PublishSnapshotModal() {
   const { search } = useLocation();
   const onClose = useNavigateTo('repositorySnapshots');
 
-  const snapshotUUID = new URLSearchParams(search).get('snapshotUUID') || '';
-  const isUnpublish = new URLSearchParams(search).get('action') === 'unpublish';
+  const params = new URLSearchParams(search);
+  const snapshotUUID = params.get('snapshotUUID') || '';
+  const isUnpublish = params.get('action') === 'unpublish';
 
-  const { mutateAsync: publishSnapshotMutate, isPending } = usePublishSnapshotMutate();
+  const { mutate: publishSnapshotMutate, isPending } = usePublishSnapshotMutate();
 
-  const onConfirm = async () => {
-    await publishSnapshotMutate({
-      repoUUID,
-      snapshotUUID,
-      published: !isUnpublish,
-    });
-    onClose();
+  const onConfirm = () => {
+    publishSnapshotMutate(
+      { repoUUID, snapshotUUID, published: !isUnpublish },
+      { onSuccess: onClose },
+    );
   };
 
   return (
@@ -62,7 +61,7 @@ export default function PublishSnapshotModal() {
               ouiaId='publish_snapshot_modal_confirm'
               variant={isUnpublish ? 'danger' : 'primary'}
               isLoading={isPending}
-              isDisabled={isPending || !snapshotUUID}
+              isDisabled={isPending || !repoUUID || !snapshotUUID}
               onClick={onConfirm}
             >
               {isUnpublish ? 'Unpublish' : 'Publish'}
